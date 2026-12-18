@@ -10,27 +10,30 @@ DRY=
 for a in "$@"; do case "$a" in --lan) SSH_HOST=$SSH_HOST_LAN;; --dry-run) DRY=1;; *) echo "Bilinmeyen secenek: $a"; exit 2;; esac; done
 on() { ssh -F "$SSH_CONFIG" -o LogLevel=ERROR -o ConnectTimeout=15 "$SSH_HOST" "$@"; }
 
-python3 -c 'import ast; ast.parse(open("app/panel.py").read())'
+python3 -B -m unittest discover tests 2>&1 | tail -3
+FILES=(app/panel.py:panel/panel.py app/onvif.py:panel/onvif.py app/depo.py:panel/depo.py app/panel.html:panel/panel.html device/baslat.sh:baslat.sh)
 sh -n device/baslat.sh
 if command -v node >/dev/null; then
   node -e 'new Function(require("fs").readFileSync("app/panel.html","utf8").match(/<script>([\s\S]*)<\/script>/)[1])'
 fi
 
 sum() { python3 -c 'import hashlib,sys; print(hashlib.md5(open(sys.argv[1],"rb").read()).hexdigest())' "$1"; }
-remote=$(on "cd '$REMOTE_DIR' && md5sum panel/panel.py panel/panel.html baslat.sh 2>/dev/null || true")
+remote=$(on "cd '$REMOTE_DIR' && md5sum panel/*.py panel/panel.html baslat.sh 2>/dev/null || true")
 changed=() restart=
-for pair in app/panel.py:panel/panel.py app/panel.html:panel/panel.html device/baslat.sh:baslat.sh; do
+for pair in "${FILES[@]}"; do
   src=${pair%%:*} dst=${pair#*:}
   grep -q "^$(sum "$src")  $dst\$" <<<"$remote" && continue
-  changed+=("$pair"); [ "$dst" = panel/panel.py ] && restart=1
+  changed+=("$pair"); case "$dst" in *.py) restart=1;; esac
 done
 [ ${#changed[@]} -gt 0 ] || { echo "Cihaz guncel."; exit 0; }
 printf 'Degisen: %s\n' "${changed[@]%%:*}"; echo "Panel yeniden baslar: ${restart:+evet (kayitta ~20 sn bosluk)}${restart:-hayir}" | sed 's/)1$/)/'
 [ -z "$DRY" ] || exit 0
 
+# Geri donus icin calisan surumun tamami tek klasorde durur
+on "umask 077; rm -rf '$REMOTE_DIR/onceki' && cp -pr '$REMOTE_DIR/panel' '$REMOTE_DIR/onceki'"
 for pair in "${changed[@]}"; do
   src=${pair%%:*} dst=$REMOTE_DIR/${pair#*:}
-  on "umask 077; cat > '$dst.yeni' && { [ ! -f '$dst' ] || cp -p '$dst' '$dst.onceki'; }" < "$src"
+  on "umask 077; cat > '$dst.yeni'" < "$src"
   on "[ \"\$(md5sum < '$dst.yeni' | cut -d' ' -f1)\" = '$(sum "$src")' ] && chmod 700 '$dst.yeni' && mv '$dst.yeni' '$dst'"
 done
 [ -n "$restart" ] || { echo "Yuklendi."; exit 0; }
@@ -45,7 +48,7 @@ baslat() {
 }
 if ! baslat; then
   echo "Panel acilmadi, onceki surume donuluyor."; tail -5 $B/panel.log
-  cp -p $B/panel/panel.py.onceki $B/panel/panel.py; baslat && echo "Onceki surum calisiyor."; exit 1
+  rm -rf $B/hatali; mv $B/panel $B/hatali; cp -pr $B/onceki $B/panel; baslat && echo "Onceki surum calisiyor."; exit 1
 fi
 N=$(python3 -c "import json;print(sum(bool(k.get('aktif')) for k in json.load(open('$B/ayar.json'))['kameralar']))")
 i=0; n=0; while [ $i -lt 40 ]; do n=$(find $B/calisma -name '*.ts' -size +0 -newer $B/panel.pid | wc -l); [ $n -ge $N ] && break; i=$((i+1)); sleep 1; done

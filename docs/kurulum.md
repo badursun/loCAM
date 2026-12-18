@@ -9,7 +9,7 @@ mkdir -p -m 700 /mnt/HD/HD_a2/.kamera/bin /mnt/HD/HD_a2/.kamera/panel
 `ffmpeg` ve `ffprobe` dosyalarını `.kamera/bin/` altına koy, `chmod 700` ver ve `ffmpeg -version` ile çalıştığını gör.
 
 ## 2. Yükleme
-`docs/deploy.env.example` dosyasını `.secret/deploy.env` olarak kopyala, SSH bilgilerini yaz. İlk kurulumda `app/` içindeki iki dosyayı `.kamera/panel/`, `device/baslat.sh` dosyasını `.kamera/` altına elle kopyala. Sonraki güncellemelerde `scripts/deploy.sh` yeterli.
+`docs/deploy.env.example` dosyasını `.secret/deploy.env` olarak kopyala, SSH bilgilerini yaz. İlk kurulumda `app/` içindeki dosyaları `.kamera/panel/`, `device/baslat.sh` dosyasını `.kamera/` altına elle kopyala. Sonraki güncellemelerde `scripts/deploy.sh` yeterli.
 
 ## 3. İlk şifre
 ```bash

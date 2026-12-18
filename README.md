@@ -8,6 +8,8 @@ Yalnızca Python 3.9 standart kütüphanesi ve `ffmpeg` kullanır. 512 MB RAM'li
 - Görüntü işlenmeden kopyalanır, işlemci yükü düşük kalır.
 - Anlaşılır dosya adları: `Kameralar/Giriş/2026-12-18/2026-12-18_14-30_Giris.mp4`
 - Tarih ve saat aralığına göre arama, izleme, seçerek veya ZIP olarak indirme. ZIP içinde her kaydın saati ve SHA-256 kodu bulunur.
+- Kameranın kendi hareket ve insan algılamasıyla işaretli kayıtlar, olay geçmişi ve isteğe bağlı harekete bağlı kayıt.
+- Çözünürlük ve veri hızını panelden değiştirme, kaydetmeden önce kaç gün saklanacağını gösterme (ONVIF).
 - Alan dolunca en eski kayıtları siler, "Sakla" denenlere dokunmaz.
 - Tarayıcıda canlı izleme, tüm kameralar tek bağlantıda.
 - Bağlantı koparsa yeniden bağlanır, IP'si değişen kamerayı MAC adresinden bulur.
