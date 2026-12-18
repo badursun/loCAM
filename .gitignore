@@ -1,0 +1,10 @@
+# Cihaza ozel bilgiler (adres, anahtar yolu, notlar). Asla commit edilmez.
+.secret/
+.env
+*.pem
+*_ed25519*
+ayar.json
+__pycache__/
+.DS_Store
+*.mp4
+*.ts
