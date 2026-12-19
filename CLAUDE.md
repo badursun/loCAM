@@ -3,7 +3,7 @@
 - `app/panel.py`: tek süreçli sunucu, kaydedici, canlı yayın ve temizlik. `app/panel.html`: tüm arayüz, dış dosya yok.
 - `app/depo.py`: SQLite. `kayit` tablosu dosyalardan yeniden kurulabilir (tarama), `olay` ve `bilgi` yalnızca burada. Günlük yedek `.kamera/yedek/`, 7 adet.
 - `app/onvif.py`: model, görüntü ayarı, hareket/insan olayları (port 2020). C510W aynı durumu saniyede onlarca kez tekrarlar; kameralar az abonelik tutar, `unsubscribe` unutulursa yenisi ~10 dk reddedilir. C220 (1.4.4) `PullMessages` isteklerinin çoğunu (~%70) hemen kapatıyor ama abonelik geçerli kalıyor: aynı abonelikle yeniden sor, yeni abonelik açma (`Watcher.listen`).
-- Görüntü ayarı: C225 çözünürlüğü uyguluyor, veri hızını hatasız yok sayıyor (`hiz_sabit`, ilk denemede öğrenilir). 1520p → 1080p ölçülen hızı 1,68'den 0,70 Mbps'e indirdi (45 sn'lik örnek). C220 ve C510W'de ayar değişikliği henüz denenmedi.
+- Görüntü ayarı: C225 çözünürlüğü uyguluyor, veri hızını hatasız yok sayıyor (`hiz_sabit`, ilk denemede öğrenilir). 1520p → 1080p ölçülen hızı 1,68'den 0,70 Mbps'e indirdi (45 sn'lik örnek). C220 çözünürlüğü uyguluyor (üç kamerada, 2026-12-19), veri hızı denenmedi. C510W hiç denenmedi.
 - Harekete bağlı kayıt: akış sürekli alınır, 2 dakikalık parça çevresinde olay yoksa silinir. Olay bağlantısı yoksa parça **saklanır** (`worth_keeping`).
 - Kamera ayarları üst üste açılan panellerde (`sheet()`); alttakiler solda başlıklı şerit olur.
 - `device/baslat.sh`: cihazda cron ile çalışır. `scripts/deploy.sh`: tek yükleme yolu.

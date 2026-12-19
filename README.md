@@ -51,7 +51,7 @@ A camera needs **RTSP** to record. **ONVIF** is needed for motion events, model 
 
 | Camera | Recording | Motion and person events | Quality settings |
 |---|---|---|---|
-| Tapo C220 (firmware 1.4.4) | Works | Works, see note 1 | Not tested |
+| Tapo C220 (firmware 1.4.4) | Works | Works, see note 1 | Resolution works, bitrate not tested |
 | Tapo C225 (firmware 1.3.2) | Works | Connects, no event seen yet | Resolution only, see note 2 |
 | Tapo C510W (firmware 1.3.4) | Works | Works | Not tested |
 | Other wired Tapo models | Expected to work | Not tested | Not tested |
