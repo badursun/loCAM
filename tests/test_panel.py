@@ -125,6 +125,11 @@ class Web(unittest.TestCase):
                 self.assertEqual(self.call('POST', '/api/kamera-goruntu', {'id': 'v', 'w': 1920, 'h': 1080, 'kbps': 1024}, True)[0], 200)
                 f.assert_called_once()
             self.assertEqual(json.loads(self.call('GET', '/api/olaylar?tur=sistem&kamera=V', auth=True)[2])[0]['tur'], 'ayar')
+            same = {'w': 2560, 'h': 1440, 'kbps': 2560, 'hiz_sabit': True}
+            with mock.patch.object(onvif, 'set_video', return_value=same), mock.patch.object(onvif, 'info', side_effect=lambda c: dict(info)):
+                r = self.call('POST', '/api/kamera-goruntu', {'id': 'v', 'w': 2560, 'h': 1440, 'kbps': 1024}, True)
+                self.assertIn('izin vermiyor', r[2].decode())
+            self.assertTrue(panel.cam_info('v')['hiz_sabit'])
             self.assertEqual(json.loads(self.call('GET', '/api/plan', auth=True)[2])['kameralar'][0]['kbps'], 2560)
         finally:
             panel.conf['kameralar'] = []
@@ -134,6 +139,24 @@ class Web(unittest.TestCase):
         self.assertEqual((s, len(b), h['Content-Range']), (206, 10, 'bytes 10-19/5000'))
         for p in ('../.kamera/ayar.json', '_Saklananlar/../../.kamera/ayar.json', '/etc/passwd'):
             self.assertEqual(self.call('GET', '/video?f=' + quote(p), auth=True)[0], 400, p)
+
+    def test_hours_match_their_recordings(self):
+        base = time.mktime((2026, 1, 5, 0, 0, 0, 0, 0, -1))
+        try:
+            for i in range(0, 48 * 6):
+                for ad in ('A', 'B'):
+                    panel.db.add('x/%s%d' % (ad, i), {'bas': base + i * 600, 'bit': base + i * 600 + 601, 'boyut': 1, 'ad': ad, 'klasor': 'x'})
+            panel.db.x("UPDATE kayit SET insan=1 WHERE yol='x/A7'")
+            q = 'bas=2026-01-05T00:00&bit=2026-01-07T00:00'
+            hs = json.loads(self.call('GET', '/api/saatler?' + q, auth=True)[2])
+            self.assertEqual((len(hs), {h['n'] for h in hs}, {h['kamera'] for h in hs}), (48, {12}, {2}))
+            seen = [r['yol'] for h in hs for r in json.loads(self.call('GET', '/api/kayitlar?%s&saat=%d' % (q, h['saat']), auth=True)[2])]
+            self.assertEqual((len(seen), len(set(seen))), (576, 576), 'her kayit tam bir saatte')
+            one = json.loads(self.call('GET', '/api/saatler?%s&tur=insan&kamera=A' % q, auth=True)[2])
+            self.assertEqual([(h['n'], h['insan']) for h in one], [(1, 1)])
+            self.assertEqual(self.call('GET', '/api/saatler?' + q)[0], 401)
+        finally:
+            panel.db.x("DELETE FROM kayit WHERE klasor='x'")
 
     def test_page_is_compressed_and_cached(self):
         s, h, b = self.call('GET', '/', **{'Accept-Encoding': 'gzip'})
@@ -285,6 +308,60 @@ class Olaylar(unittest.TestCase):
             self.w.see('hareket', on, t)
         self.assertEqual([(r['bas'], r['bit']) for r in panel.db.q('SELECT bas,bit FROM olay ORDER BY bas')], [(100, 115), (200, 204)])
 
+    def run_watcher(self, answers, **limits):
+        """answers: pull sirasiyla ne dondursun; istisna ise firlatilir. Bitince dinleyici durur."""
+        calls = []
+
+        def pull(cam, sub, wait=8):
+            calls.append(sub)
+            a = answers.pop(0)
+            if not answers:
+                self.w.stop_ev.set()
+            if isinstance(a, Exception):
+                raise a
+            return a
+        n = iter(range(100))
+        self.w.stop_ev = mock.Mock(wraps=threading.Event())
+        self.w.stop_ev.wait.side_effect = lambda t: False
+        with mock.patch.object(onvif, 'subscribe', lambda c: next(n)), mock.patch.object(onvif, 'pull', pull), \
+                mock.patch.object(onvif, 'unsubscribe') as un, mock.patch.multiple(panel.Watcher, **{'RENEW': 480, **limits}), mock.patch.object(panel, 'log'):
+            self.w.run()
+        return calls, [c.args[1] for c in un.call_args_list]
+
+    def test_dropped_requests_do_not_end_the_subscription(self):
+        drop = onvif.OnvifHata('Kamera yanıt vermedi (RemoteDisconnected).')
+        calls, closed = self.run_watcher([[('hareket', True, None)], drop, drop, drop, [], drop, [('hareket', False, None)], []])
+        self.assertEqual((set(calls), closed), ({0}, [0]))
+        self.assertEqual(panel.db.one("SELECT count(*) FROM olay WHERE tur='hareket'"), 1)
+        self.assertEqual(len(self.w.blind), 1)
+        self.assertIsNotNone(self.w.blind[0][1])
+
+    def test_late_event_marks_and_delays_the_decision(self):
+        now = time.time()
+        panel.db.add('koridor/x', {'bas': now - 300, 'bit': now - 180, 'boyut': 1, 'ad': 'Koridor', 'klasor': 'x'})
+        self.addCleanup(panel.db.remove, 'koridor/x')
+        self.w.see('insan', True, now - 250)
+        self.w.see('insan', False, now - 240)
+        self.assertEqual(panel.db.q("SELECT hareket,insan FROM kayit WHERE yol='koridor/x'"), [{'hareket': 1, 'insan': 1}])
+        m = {'id': 'w1', 'mod': 'hareket'}
+        self.w.ok = now - 60
+        self.assertTrue(panel.undecided(m, now - 30))
+        self.assertFalse(panel.undecided(dict(m, mod='surekli'), now - 30))
+        self.assertFalse(panel.undecided(m, now - 900), 'sonsuza kadar beklenmez')
+        self.w.ok = now
+        self.assertFalse(panel.undecided(m, now - 30))
+
+    def test_silence_and_renewal(self):
+        drop = onvif.OnvifHata('Kamera yanıt vermedi (TimeoutError).')
+        calls, closed = self.run_watcher([[('insan', True, None)], drop, [], []], PATIENCE=-1)
+        self.assertEqual((calls, closed), ([0, 0, 1, 1], [0, 1]))
+        self.assertEqual(len(self.w.blind), 2, 'kopuk aralik isaretlenmeli')
+        self.assertIsNotNone(panel.db.one("SELECT bit FROM olay WHERE tur='insan'"))
+        self.setUp()
+        calls, closed = self.run_watcher([[], [], []], RENEW=-1)
+        self.assertEqual((calls, closed), ([1, 2, 3], [0, 1, 2, 3]))
+        self.assertEqual(len(self.w.blind), 1, 'yenileme bosluk birakmamali')
+
     def test_motion_recording_keeps_footage_when_unsure(self):
         keep = lambda a, b: panel.worth_keeping('w1', 'Koridor', a, b)
         self.assertTrue(keep(1000, 1120), 'olay baglantisi hic kurulmadi')
@@ -310,7 +387,12 @@ class Onvif(unittest.TestCase):
     def test_events(self):
         m = '<t:NotificationMessage><t:SimpleItem Value="%s" Name="%s"/></t:NotificationMessage>'
         with self.answer(m % ('true', 'IsMotion') * 3 + m % ('x', 'Rule') + m % ('false', 'IsMotion') + m % ('true', 'IsPeople')):
-            self.assertEqual(onvif.pull(self.CAM, ('', '/x', 80)), [('hareket', True), ('hareket', False), ('insan', True)])
+            self.assertEqual([x[:2] for x in onvif.pull(self.CAM, ('', '/x', 80))], [('hareket', True), ('hareket', False), ('insan', True)])
+        stamped = '<t:NotificationMessage><t:Message UtcTime="%s"><t:SimpleItem Value="true" Name="IsPeople"/></t:Message></t:NotificationMessage>'
+        now = int(time.time())
+        for age, want in ((40, now - 40), (9999, now), (-500, now)):
+            with self.answer(stamped % time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(now - age))):
+                self.assertAlmostEqual(onvif.pull(self.CAM, ('', '/x', 80))[0][2], want, delta=2)
 
     def test_subscription_never_leaves_the_camera(self):
         with self.answer('<t:Address>http://baska.sunucu:1024/event-1</t:Address>'):
@@ -321,8 +403,10 @@ class Onvif(unittest.TestCase):
              '<t:RateControl><t:BitrateLimit>1024</t:BitrateLimit></t:RateControl></t:Configurations>')
         with self.answer(c):
             self.assertEqual(onvif.set_video(self.CAM, 1920, 1080, 1024)['kbps'], 1024)
-            with self.assertRaises(onvif.OnvifHata):
-                onvif.set_video(self.CAM, 2560, 1440, 2048)
+            with mock.patch.object(onvif.time, 'sleep'):
+                with self.assertRaises(onvif.OnvifHata):
+                    onvif.set_video(self.CAM, 2560, 1440, 2048)
+                self.assertTrue(onvif.set_video(self.CAM, 1920, 1080, 512)['hiz_sabit'], 'hizi uygulamayan kamera')
 
 
 @unittest.skipUnless(shutil.which('node'), 'node yok')
@@ -345,6 +429,8 @@ class Arayuz(unittest.TestCase):
         self.assertEqual([x[2:] for x in self.js('hazir({cozunurluk:[[2304,1296],[1920,1080],[640,360]],kbps:[256,2048]})')],
                          [[[2304, 1296], 2048], [[2304, 1296], 1024], [[1920, 1080], 768]])
         self.assertEqual([x[3] for x in self.js('hazir({cozunurluk:[[1280,720]],kbps:[128,512]})')], [512, 256, 256])
+        self.assertEqual([x[2:] for x in self.js('hazir({cozunurluk:[[2688,1520],[1920,1080]],kbps:[256,2048]},2048)')],
+                         [[[2688, 1520], 2048], [[1920, 1080], 2048]])
 
     def test_estimate_does_not_promise_savings_for_quiet_cameras(self):
         speed = lambda avg, cap, new: self.js('yeniHiz({bayt_sn:%d,kbps:%d},%d)' % (avg, cap, new))
@@ -352,6 +438,9 @@ class Arayuz(unittest.TestCase):
         self.assertEqual(speed(220000, 2048, 1024), (1024 + 32) * 125)
         self.assertEqual(speed(40000, 1024, 2560), 40000)
         self.assertGreater(speed(150000, 1228, 2048), 150000)
+        res = lambda w, h, vw, vh: self.js('yeniHiz({bayt_sn:100000,kbps:2048,video:{w:%d,h:%d}},2048,%d,%d)' % (vw, vh, w, h))
+        self.assertAlmostEqual(res(1920, 1080, 2688, 1520), 100000 * 1920 * 1080 / (2688 * 1520), delta=1)
+        self.assertEqual(res(2688, 1520, 2688, 1520), 100000)
 
 
 if __name__ == '__main__':

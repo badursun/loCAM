@@ -1,5 +1,5 @@
 """Kameranin kendi ozellikleri icin kucuk ONVIF istemcisi: model, goruntu ayari ve hareket/insan olaylari."""
-import base64, hashlib, http.client, os, re, socket, time, urllib.error, urllib.request
+import base64, calendar, hashlib, http.client, os, re, socket, time, urllib.error, urllib.request
 import xml.etree.ElementTree as ET
 from urllib.parse import urlparse
 from xml.sax.saxutils import escape
@@ -98,8 +98,11 @@ def info(cam):
 
 
 def set_video(cam, w, h, kbps):
-    """Yalniz cozunurluk ve veri hizini degistir, digerlerini kameradaki gibi geri yaz; sonra okuyup dogrula."""
+    """Yalniz cozunurluk ve veri hizini degistir, digerlerini kameradaki gibi geri yaz; sonra okuyup dogrula.
+
+    Bazi kameralar (Tapo C225) istegi kabul eder, cozunurlugu uygular ama veri hizini degistirmez: hiz_sabit doner."""
     c = encoder(cam)
+    old = plain(c)
     g = lambda p, d='': escape(text(c, p, str, d) or d)
     body = ('<trt:SetVideoEncoderConfiguration><trt:Configuration token="main"><tt:Name>%s</tt:Name><tt:UseCount>%s</tt:UseCount>'
             '<tt:Encoding>%s</tt:Encoding><tt:Resolution><tt:Width>%d</tt:Width><tt:Height>%d</tt:Height></tt:Resolution><tt:Quality>%s'
@@ -112,10 +115,14 @@ def set_video(cam, w, h, kbps):
         g('RateControl/EncodingInterval', '1'), kbps, g('H264/GovLength', '25'), g('H264/H264Profile', 'Main'),
         g('Multicast/Address/IPv4Address', '0.0.0.0'), g('Multicast/Port', '0'), g('Multicast/TTL', '0'), g('SessionTimeout', 'PT60S'))
     call(cam, body)
-    now = plain(encoder(cam))
-    if (now['w'], now['h'], now['kbps']) != (w, h, kbps):
-        raise OnvifHata('Kamera ayarı uygulamadı. Şu anki: %sx%s, %s kbps.' % (now['w'], now['h'], now['kbps']))
-    return now
+    for wait in (0, 0.7, 1.5):
+        time.sleep(wait)
+        now = plain(encoder(cam))
+        if (now['w'], now['h'], now['kbps']) == (w, h, kbps):
+            return now
+    if (now['w'], now['h']) == (w, h) and kbps != old['kbps'] and now['kbps'] == old['kbps']:
+        return dict(now, hiz_sabit=True)
+    raise OnvifHata('Kamera ayarı uygulamadı. Şu anki: %sx%s, %s kbps.' % (now['w'], now['h'], now['kbps']))
 
 
 def subscribe(cam):
@@ -138,16 +145,23 @@ def unsubscribe(cam, sub):
 
 
 def pull(cam, sub, wait=8):
-    """[(tur, acik mi)] listesi; ayni durumun tekrarlari tek sayilir."""
+    """[(tur, acik mi, an)] listesi; ayni durumun tekrarlari tek sayilir. An, kameranin bildirdigi saat; tutarsizsa simdi."""
     r = call(cam, '<tev:PullMessages><tev:Timeout>PT%dS</tev:Timeout><tev:MessageLimit>50</tev:MessageLimit></tev:PullMessages>' % wait,
              path=sub[1], action=EV + 'PullPointSubscription/PullMessagesRequest', to=sub[0], port=sub[2], timeout=wait + 10)
-    out = []
+    out, now = [], time.time()
     for m in r.iter('NotificationMessage'):
+        t = now
+        for x in m.iter('Message'):
+            try:
+                u = calendar.timegm(time.strptime((x.get('UtcTime') or '')[:19], '%Y-%m-%dT%H:%M:%S'))
+                t = u if now - 600 < u < now else now
+            except ValueError:
+                pass
         for i in m.iter('SimpleItem'):
             if i.get('Name') in TURLER:
                 x = (TURLER[i.get('Name')], (i.get('Value') or '').lower() in ('true', '1'))
-                if not out or out[-1] != x:
-                    out.append(x)
+                if not out or out[-1][:2] != x:
+                    out.append(x + (t,))
     return out
 
 

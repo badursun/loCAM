@@ -127,6 +127,13 @@ class Depo:
         h, i = self.marks(r['ad'], r['bas'], r['bit'])
         self.x('INSERT OR REPLACE INTO kayit VALUES(?,?,?,?,?,?,?,?,0)', (yol, r['bas'], r['bit'], r['boyut'], r['ad'], r['klasor'], h, i))
 
+    def remark(self, ad, bas, bit):
+        """Gec gelen olaylar icin araliktaki kayitlarin isaretini tazele."""
+        for r in self.q('SELECT yol,bas,bit,hareket,insan FROM kayit WHERE ad=? AND bas<? AND bit>?', (ad, bit, bas)):
+            m = self.marks(ad, r['bas'], r['bit'])
+            if m != (r['hareket'], r['insan']):
+                self.x('UPDATE kayit SET hareket=?, insan=? WHERE yol=?', m + (r['yol'],))
+
     def remove(self, yol):
         self.x('DELETE FROM kayit WHERE yol=?', (yol,))
 

@@ -179,6 +179,7 @@ def learn(cam):
     """Model ve goruntu ayarini kameradan oku, sakla."""
     v = onvif.info(cam)
     v['t'] = time.time()
+    v['hiz_sabit'] = cam_info(cam['id']).get('hiz_sabit', False)
     db.put('kamera:' + cam['id'], json.dumps(v, ensure_ascii=False))
     return v
 
@@ -582,6 +583,9 @@ def finalizer():
             continue
         try:
             if os.path.exists(ts):
+                if undecided(meta, os.path.getmtime(ts)):
+                    jobs.put((time.time() + 10, n, ts, meta))
+                    continue
                 finalize(ts, meta)
         except Exception as e:
             log('parca isleme hatasi:', ts, repr(e))
@@ -591,6 +595,8 @@ def finalizer():
 class Watcher(threading.Thread):
     """Kameranin kendi hareket ve insan algilamasini dinler, olay gecmisine yazar."""
     JOIN = 15            # bu kadar saniye icinde tekrarlayan olay tek olay sayilir
+    PATIENCE = 150       # bu kadar saniye hic yanit gelmezse baglanti kopmus sayilir; arada olaylar kamerada birikir
+    RENEW = 480
 
     def __init__(self, cam):
         super().__init__(daemon=True)
@@ -598,7 +604,7 @@ class Watcher(threading.Thread):
         self.stop_ev = threading.Event()
         self.open, self.ended = {}, {}
         self.blind = deque([[0, None]], maxlen=200)       # olay bilgisinin gelmedigi araliklar; ilk baglantiya kadar kor
-        self.hata = ''
+        self.hata, self.ok = '', 0
 
     def ad(self):
         return slug(self.cam['ad'])
@@ -614,40 +620,67 @@ class Watcher(threading.Thread):
             self.open[tur] = i
         elif not on and tur in self.open:
             i = self.open.pop(tur)
+            now = max(now, db.one('SELECT bas FROM olay WHERE id=?', (i,)) or 0)
             db.event_end(i, now)
             self.ended[tur] = (i, now)
+            db.remark(self.ad(), now - 700, time.time())
 
-    def lost(self):
+    def lost(self, since):
+        """Olay bilgisi `since` anindan beri gelmiyor."""
         for t in list(self.open):
             self.see(t, False)
         if self.blind[-1][1] is not None:
-            self.blind.append([time.time(), None])
+            self.blind.append([since, None])
+            log(self.cam['ad'], 'olay baglantisi koptu:', self.hata)
 
     def covered(self, a, b):
         return not any(x < b and (y is None or y > a) for x, y in list(self.blind))
 
+    def listen(self):
+        """Tek abonelik boyunca dinle. Tapo C220 isteklerin cogunu hemen kapatiyor ama abonelik gecerli kaliyor:
+        ayni abonelikle yeniden sorulur, ancak PATIENCE boyunca hic yanit gelmezse kopmus sayilir."""
+        sub = onvif.subscribe(self.cam)
+        try:
+            born = self.ok = time.time()
+            while not self.stop_ev.is_set():
+                if time.time() - born > self.RENEW:          # kamera aboneligi 10 dakikada dusurur; once yenisini ac
+                    old, sub, born = sub, onvif.subscribe(self.cam), time.time()
+                    onvif.unsubscribe(self.cam, old)
+                try:
+                    seen = onvif.pull(self.cam, sub)
+                except onvif.OnvifHata as e:
+                    if str(e).startswith('401') or time.time() - self.ok > self.PATIENCE:
+                        raise
+                    self.stop_ev.wait(2)
+                    continue
+                self.ok = time.time()
+                for tur, on, t in seen:
+                    self.see(tur, on, t)
+                if self.blind[-1][1] is None:
+                    self.blind[-1][1] = self.ok
+                    log(self.cam['ad'], 'olaylar dinleniyor')
+                self.hata = ''
+        finally:
+            onvif.unsubscribe(self.cam, sub)
+
     def run(self):
-        fails, sub = 0, None
+        fails = 0
         while not self.stop_ev.is_set():
+            self.ok = t0 = time.time()
             try:
-                sub = onvif.subscribe(self.cam)
-                while not self.stop_ev.is_set():
-                    for tur, on in onvif.pull(self.cam, sub):
-                        self.see(tur, on)
-                    if self.blind[-1][1] is None:
-                        self.blind[-1][1] = time.time()
-                    fails, self.hata = 0, ''
+                self.listen()
             except onvif.OnvifHata as e:
                 self.hata = str(e)
             except Exception as e:
                 self.hata = 'Olay bilgisi okunamadı.'
                 log(self.cam['ad'], 'olay hatasi:', repr(e))
-            if sub:
-                onvif.unsubscribe(self.cam, sub)
-                sub = None
-            self.lost()
-            fails += 1
+            if self.stop_ev.is_set():
+                break
+            self.lost(self.ok)
+            fails = 1 if time.time() - t0 > 300 else fails + 1
             self.stop_ev.wait(300 if self.hata.startswith('401') else min(120, 2 ** min(fails, 7)))
+        for t in list(self.open):
+            self.see(t, False)
 
 
 watchers = {}
@@ -659,6 +692,12 @@ def worth_keeping(cam_id, ad, a, b):
     if not w or not w.covered(a - 20, b + 10):
         return True
     return bool(db.marks(ad, a - 20, b + 10)[0])
+
+
+def undecided(meta, end):
+    """Kamera parcanin bitisinden beri yanit vermediyse olay gec gelebilir: karari ertele."""
+    w = watchers.get(meta['id'])
+    return meta['mod'] == 'hareket' and bool(w) and w.ok < end + 10 and time.time() < end + Watcher.PATIENCE + 60
 
 
 # ---------------------------------------------------------------- kaydedici
@@ -1018,8 +1057,8 @@ def parse_t(s):
         raise Hata('Tarih veya saat geçersiz.')
 
 
-def query(q):
-    """Aralikla kesisen kayitlar: [(yol, bilgi)]. tur=hareket|insan ile yalniz isaretliler."""
+def where(q):
+    """Aralikla kesisen kayitlarin SQL kosulu. tur=hareket|insan yalniz isaretliler, saat=N yalniz o saatte baslayanlar."""
     a, b = parse_t(q.get('bas')), parse_t(q.get('bit'))
     if b <= a:
         raise Hata('Bitiş, başlangıçtan sonra olmalı.')
@@ -1028,7 +1067,25 @@ def query(q):
         w, v = w + ' AND ad=?', v + [q['kamera']]
     if q.get('tur') in ('hareket', 'insan'):
         w += ' AND %s=1' % q['tur']
+    if q.get('saat'):
+        try:
+            h = int(q['saat']) * 3600
+        except ValueError:
+            raise Hata('Saat geçersiz.')
+        w, v = w + ' AND bas>=? AND bas<?', v + [h, h + 3600]
+    return w, v
+
+
+def query(q):
+    w, v = where(q)
     return [(r.pop('yol'), r) for r in db.q('SELECT yol,bas,bit,boyut,ad,klasor,hareket,insan,kucuk FROM kayit WHERE %s ORDER BY ad,bas' % w, v)]
+
+
+def hours(q):
+    """Saatlik ozet: uzun aralikta bile liste kisa kalir, kayitlar saat acilinca istenir."""
+    w, v = where(q)
+    return db.q('SELECT CAST(bas/3600 AS INTEGER) AS saat, count(*) AS n, sum(boyut) AS boyut, sum(insan) AS insan, sum(hareket) AS hareket, '
+                'count(DISTINCT ad) AS kamera FROM kayit WHERE %s GROUP BY saat ORDER BY saat' % w, v)
 
 
 summary_lock = threading.Lock()
@@ -1088,7 +1145,7 @@ def status():
         c.pop('parola')
         b, w = cam_info(c['id']), watchers.get(c['id'])
         c.update(mod=c.get('mod', 'surekli'), model=b.get('model'), surum=b.get('surum'), video=b.get('ana'), video_alt=b.get('alt'),
-                 secenek=b.get('secenek'), olay_hata=w.hata if w else ('' if conf.get('olay_dinle', True) else 'Olay dinleme ayarlardan kapalı.'),
+                 secenek=b.get('secenek'), hiz_sabit=bool(b.get('hiz_sabit')), olay_hata=w.hata if w else ('' if conf.get('olay_dinle', True) else 'Olay dinleme ayarlardan kapalı.'),
                  suan=sorted(w.open) if w else [])
         c.update(slug=slug(c['ad']), durum=r.durum if r else 'kapali', mesaj=r.mesaj if r else '',
                  boyut=p.get('boyut', 0), ilk=p.get('ilk'))
@@ -1199,6 +1256,8 @@ class H(http.server.BaseHTTPRequestHandler):
             out = set(c['klasor'] for c in conf['kameralar'])
             out |= {r['klasor'] for r in db.q('SELECT DISTINCT klasor FROM kayit')}
             return self.js(sorted(out))
+        if u.path == '/api/saatler':
+            return self.js(hours(q))
         if u.path == '/api/kayitlar':
             sv = saved_files()
             inodes = {s.st_ino for s in sv.values()}
@@ -1363,7 +1422,12 @@ class H(http.server.BaseHTTPRequestHandler):
         old = cam_info(c['id']).get('ana') or {}
         try:
             now = onvif.set_video(c, w, h, kbps)
+            fixed = now.pop('hiz_sabit', False)
+            if fixed:
+                db.put('kamera:' + c['id'], json.dumps(dict(cam_info(c['id']), hiz_sabit=True), ensure_ascii=False))
             learn(c)
+            if fixed and (w, h) == (old.get('w'), old.get('h')):
+                raise Hata('Bu kamera veri hızını dışarıdan değiştirmeye izin vermiyor. Çözünürlüğü değiştirebilirsin.')
         except onvif.OnvifHata as e:
             raise Hata(str(e))
         db.event(slug(c['ad']), 'ayar', '%sx%s %s kbps > %sx%s %s kbps' % (old.get('w'), old.get('h'), old.get('kbps'), now['w'], now['h'], now['kbps']),
@@ -1371,7 +1435,7 @@ class H(http.server.BaseHTTPRequestHandler):
         r = recorders.get(c['id'])
         if r and c.get('kalite', 1) == 1:
             r.kick.set()
-        return self.js({'ok': True, 'video': now})
+        return self.js({'ok': True, 'video': now, 'hiz_sabit': fixed})
 
     def maintenance(self, what, d):
         try:
