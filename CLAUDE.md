@@ -27,3 +27,4 @@
 - [x] `loCAM.png`: üretilmiş görsel, üzerindeki adlarla birlikte bilinçli seçildi (2026-12-19)
 - [ ] Temsili görüntülerle ekran görüntüsü
 - [ ] Geçmiş dahil özel bilgi taraması
+- [ ] Settings > General > Social preview: `docs/images/social-preview.jpg` yükle (API'si yok)

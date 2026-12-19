@@ -1,8 +1,8 @@
-![loCAM: your cameras, your storage](loCAM.png)
+![loCAM, a self-hosted NVR that records Tapo and RTSP security cameras to a NAS](loCAM.png)
 
-# loCAM
+# loCAM: a lightweight self-hosted NVR for Tapo and RTSP cameras
 
-**Local + Camera.** loCAM records your security cameras to a small network drive (NAS) you already own. There is no cloud, no subscription and no PC that has to stay on.
+**Local + Camera.** loCAM is a network video recorder (NVR) that saves your security cameras to a small NAS you already own, such as a WD My Cloud. There is no cloud, no subscription and no PC that has to stay on.
 
 It is a single Python process that uses only the standard library, plus `ffmpeg`. It records six cameras around the clock on a WD My Cloud with a 32-bit ARM processor and 512 MB of RAM.
 
