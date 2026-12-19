@@ -8,3 +8,6 @@ __pycache__/
 .DS_Store
 *.mp4
 *.ts
+
+# Yerel calisma notlari
+CLAUDE.md
