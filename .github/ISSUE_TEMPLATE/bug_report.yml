@@ -1,0 +1,65 @@
+name: Bug report
+description: Something does not work as described
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Remove passwords, `rtsp://` addresses with an account, and private pictures before posting. Never attach `ayar.json`.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens?
+      description: Also say what you expected instead.
+    validations: {required: true}
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Choose ...
+        3. See ...
+    validations: {required: true}
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [Recording, Live view, Search and playback, Motion and person events, Quality settings, Storage and clean-up, Installation and start-up, Interface, Other]
+    validations: {required: true}
+  - type: input
+    id: camera
+    attributes:
+      label: Camera model and firmware
+      placeholder: Tapo C220, 1.4.4
+  - type: input
+    id: device
+    attributes:
+      label: Recording device and system
+      placeholder: WD My Cloud, OS 5 (5.33.103)
+    validations: {required: true}
+  - type: input
+    id: browser
+    attributes:
+      label: Browser
+      description: Only for problems in the panel.
+      placeholder: Safari, iOS 18
+  - type: input
+    id: version
+    attributes:
+      label: loCAM commit
+      placeholder: 5d01bbb
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: The last lines of `.kamera/panel.log`.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before posting
+      options:
+        - label: I searched the existing issues.
+          required: true
+        - label: I removed private information.
+          required: true

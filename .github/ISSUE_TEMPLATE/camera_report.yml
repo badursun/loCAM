@@ -1,0 +1,45 @@
+name: Camera report
+description: Tell us how a camera model works with loCAM
+title: "Camera: "
+body:
+  - type: input
+    id: model
+    attributes:
+      label: Brand, model and firmware
+      placeholder: Tapo C210, 1.3.9
+    validations: {required: true}
+  - type: dropdown
+    id: rtsp
+    attributes:
+      label: Does the camera offer RTSP?
+      options: ["Yes", "No", "Not sure"]
+    validations: {required: true}
+  - type: dropdown
+    id: recording
+    attributes:
+      label: Recording
+      options: [Works, Partly works, Does not work, Not tested]
+    validations: {required: true}
+  - type: dropdown
+    id: live
+    attributes:
+      label: Live view
+      options: [Works, Partly works, Does not work, Not tested]
+    validations: {required: true}
+  - type: dropdown
+    id: events
+    attributes:
+      label: Motion and person events
+      options: [Works, Partly works, Does not work, Not tested]
+    validations: {required: true}
+  - type: dropdown
+    id: quality
+    attributes:
+      label: Changing resolution and bitrate
+      options: [Works, Partly works, Does not work, Not tested]
+    validations: {required: true}
+  - type: textarea
+    id: notes
+    attributes:
+      label: Details
+      description: What partly works, stream addresses, log lines. Leave out the account and password.
