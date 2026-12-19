@@ -6,7 +6,7 @@
 
 It is a single Python process that uses only the standard library, plus `ffmpeg`. It records six cameras around the clock on a WD My Cloud with a 32-bit ARM processor and 512 MB of RAM.
 
-> **Status:** early, in daily use on one installation. The interface is in Turkish and the time zone is fixed to UTC+3 for now. See the [roadmap](#roadmap).
+> **Status:** early, in daily use on one installation. The interface is in Turkish and the time zone is fixed to Istanbul (UTC+3) for now. See the [roadmap](#roadmap).
 
 - [What it does](#what-it-does)
 - [Compatibility](#compatibility)
@@ -215,6 +215,6 @@ Bug reports, camera reports and pull requests are welcome. Please read [CONTRIBU
 
 ## License
 
-No license has been chosen yet. Until there is one, all rights are reserved.
+[MIT](LICENSE). `ffmpeg` is not included and has its own license.
 
 loCAM is an independent project. It is not affiliated with TP-Link, Tapo, Western Digital or Xiaomi.

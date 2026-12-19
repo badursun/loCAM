@@ -18,11 +18,11 @@
 - iPhone: yazı kutuları en az 16px, canlı izleme `ManagedMediaSource` ile.
 
 ## Public yapmadan önce
-- [ ] Lisans seçimi
-- [ ] Saat dilimi ayarı (şu an sabit UTC+3: `panel.py` `TZ`, `panel.html` `Europe/Istanbul` ve `loc()`)
+- [x] Lisans: MIT (2026-12-19)
+- [x] Saat dilimi: İstanbul olarak kalıyor, public'i engellemez (2026-12-19; sabit UTC+3: `panel.py` `TZ`, `panel.html` `Europe/Istanbul` ve `loc()`)
 - [ ] `kamera.local`, port ve saklama alanı için ayar
 - [x] İngilizce README, issue ve PR standartları
-- [ ] İngilizce arayüz
+- [ ] İngilizce arayüz (sonraya bırakıldı)
 - [ ] GitHub'da Private vulnerability reporting'i aç (`SECURITY.md` ona yönlendiriyor)
 - [x] `loCAM.png`: üretilmiş görsel, üzerindeki adlarla birlikte bilinçli seçildi (2026-12-19)
 - [ ] Temsili görüntülerle ekran görüntüsü
