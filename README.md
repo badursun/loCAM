@@ -15,6 +15,7 @@ It is a single Python process that uses only the standard library, plus `ffmpeg`
 - [Settings](#settings)
 - [Where things are stored](#where-things-are-stored)
 - [Security and privacy](#security-and-privacy)
+- [Benchmarks](#benchmarks)
 - [Development](#development)
 - [Roadmap](#roadmap)
 - [Contributing](#contributing)
@@ -105,17 +106,7 @@ Camera ──RTSP──> ffmpeg ──> 10-minute parts ──> MP4 + thumbnail 
 - **Live view.** The stream is repackaged, not re-encoded. All cameras share one connection, and the work stops when nobody is watching.
 - **Database.** SQLite holds the recording list, events and camera details. The video files are the source of truth: the list can be rebuilt from them at any time. The database is backed up daily and the last 7 backups are kept.
 
-### Load on the device
-
-Measured on the WD My Cloud with six cameras. Percentages are of one of its two cores.
-
-| Work | Processor |
-|---|---|
-| Recording six cameras with sound | about 46% |
-| Panel and event listening | about 2% |
-| Live view, per camera | 2 to 3%, or about 7% in high quality |
-
-Six cameras used about 53 GB per day in one 19-hour measurement. Your number depends on resolution, bitrate and how much moves in the picture.
+Measured numbers are in [Benchmarks](#benchmarks).
 
 ## Settings
 
@@ -175,6 +166,67 @@ loCAM also always leaves 150 GB of the disk free.
 - Recording people, and sound in particular, is regulated in many countries. Following the rules where you live is your responsibility.
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md).
+
+## Benchmarks
+
+One installation, measured over four days in December 2026. Treat these as an example, not a promise: the numbers depend on the scene, the light and the camera settings.
+
+### Setup
+
+| | |
+|---|---|
+| Device | WD My Cloud, single bay, My Cloud OS 5. Marvell Armada 375, 2 cores at ARMv7, 512 MB RAM, 4 TB WD Red |
+| Network | Device on gigabit Ethernet. Cameras on 2.4 GHz Wi-Fi through the same router |
+| Cameras | 2 × Tapo C510W (outdoor), 3 × Tapo C220 and 1 × Tapo C225 (indoor) |
+| Recording | All continuous, sound on, thumbnails and event listening on |
+
+### Data per camera
+
+Daily averages with the video passed through unchanged.
+
+| Camera | Resolution | Bitrate limit | Average | Per day |
+|---|---|---|---|---|
+| Tapo C510W, outdoor street | 2304×1296 | 1.2 Mbps | 1.12 to 1.19 Mbps | about 12.6 GB |
+| Tapo C225, indoor | 1920×1080 | 2 Mbps | 0.41 to 0.67 Mbps | 4.4 to 7.3 GB |
+| Tapo C220, indoor | 1920×1080 | 2.6 Mbps | 0.24 to 0.54 Mbps | 2.6 to 5.8 GB |
+
+- Outdoor cameras run close to their bitrate limit all day. Indoor cameras stay far below it, and quieter days and nights use less.
+- Lowering resolution saves more than lowering the limit. A C225 dropped from 1.68 to 0.70 Mbps when moved from 2688×1520 to 1920×1080 (45-second sample).
+- Motion-only recording on one C220 kept 12% of the time and used 0.7 GB per day, against about 3.5 GB for a similar camera recording continuously.
+
+### All six cameras
+
+| | |
+|---|---|
+| Incoming video | 3.6 Mbps at night, up to 5.8 Mbps during working hours |
+| Recorded per day | about 42 GB (one camera was on motion-only recording for part of the period) |
+| Retention in 3 TB | about 70 days at this rate |
+| Thumbnails | about 13 KB per recording, 42 MB for 3,184 recordings |
+| Database | 1.5 MB for 3,130 recordings and 8,792 events |
+
+### Device load
+
+A 5-minute sample during working hours, with all six cameras recording. Percentages of one core are out of 100% per core, the device has two.
+
+| | |
+|---|---|
+| Six `ffmpeg` recorders | 35% of one core |
+| Panel, including event listening | 9% of one core |
+| Converting finished parts and making thumbnails | 11% of one core |
+| WD's own services | 5% of one core |
+| Whole device | 64% idle, 0.5% waiting for the disk |
+| Disk | 3.2 MB/s written, 1.4 MB/s read, busy 4% of the time |
+| Network | 6.1 Mbps in, 0.3 Mbps out |
+| Free memory | 211 to 225 MB of 497 MB |
+
+Each part is written twice, first as MPEG-TS while recording and then as MP4, so the disk writes about three times the incoming video rate.
+
+### Reliability
+
+- No camera disconnected in four days.
+- After a power cut, the device restarted by itself and recording resumed after about 4.5 minutes.
+
+The router's own load and the Wi-Fi channel use were not measured.
 
 ## Development
 
